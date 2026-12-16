@@ -1,0 +1,53 @@
+name: Build AirBridge Installer Wizard
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+  release:
+    types: [ published ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Download dependencies
+        run: go mod tidy
+
+      - name: Build AirBridge.exe
+        run: go build -ldflags="-s -w -H windowsgui" -o AirBridge.exe .
+
+      - name: Ensure Inno Setup is installed
+        shell: powershell
+        run: |
+          if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y
+          }
+
+      - name: Compile Windows Installer Wizard (AirBridge-Setup-1.1.0.exe)
+        shell: powershell
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+
+      - name: Upload Installer Wizard Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AirBridge-Setup-Wizard
+          path: Output/AirBridge-Setup-1.1.0.exe
+
+      - name: Attach Installer Wizard to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Output/AirBridge-Setup-1.1.0.exe
