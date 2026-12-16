@@ -33,7 +33,7 @@ const (
 	ippPort       = 631
 	webPort       = 8631
 	mdnsAddr      = "224.0.0.251:5353"
-	appVersion    = "1.2.1"
+	appVersion    = "1.2.2"
 	configFileRel = "airbridge_config.json"
 )
 
@@ -1080,15 +1080,19 @@ func buildIPPPrinterAttributes(maj, min byte, reqID uint32, printerURI, printerN
 
 	buf.WriteByte(0x04)
 	writeIPPString(&buf, 0x45, "printer-uri-supported", printerURI)
+	writeIPPString(&buf, 0x45, "printer-uri", printerURI)
 	writeIPPString(&buf, 0x44, "uri-security-supported", "none")
 	writeIPPString(&buf, 0x44, "uri-authentication-supported", "none")
 	writeIPPString(&buf, 0x42, "printer-name", printerName)
 	writeIPPString(&buf, 0x41, "printer-info", printerName)
+	writeIPPString(&buf, 0x41, "printer-location", "Local PC")
 	writeIPPString(&buf, 0x41, "printer-make-and-model", "AirBridge Universal Printer")
+	writeIPPString(&buf, 0x41, "printer-device-id", "MFG:AirBridge;MDL:Universal Printer;CLS:PRINTER;CMD:PDF,URF,JPEG,PNG;")
 	writeIPPInt(&buf, 0x23, "printer-state", 3)
 	writeIPPString(&buf, 0x44, "printer-state-reasons", "none")
 	writeIPPString(&buf, 0x44, "ipp-versions-supported", "1.1")
 	writeIPPString(&buf, 0x44, "", "2.0")
+	writeIPPString(&buf, 0x44, "ipp-features-supported", "airprint")
 
 	ops := []int32{0x0002, 0x0004, 0x0005, 0x0006, 0x0008, 0x0009, 0x000A, 0x000B}
 	for i, op := range ops {
@@ -1119,6 +1123,10 @@ func buildIPPPrinterAttributes(maj, min byte, reqID uint32, printerURI, printerN
 	writeIPPInt(&buf, 0x21, "printer-up-time", int32(time.Now().Unix()%1000000))
 	writeIPPString(&buf, 0x44, "compression-supported", "none")
 	writeIPPBool(&buf, "color-supported", true)
+	writeIPPString(&buf, 0x44, "print-color-mode-supported", "auto")
+	writeIPPString(&buf, 0x44, "", "color")
+	writeIPPString(&buf, 0x44, "", "monochrome")
+	writeIPPString(&buf, 0x44, "print-color-mode-default", "auto")
 	writeIPPString(&buf, 0x44, "sides-supported", "one-sided")
 	writeIPPString(&buf, 0x44, "", "two-sided-long-edge")
 	writeIPPString(&buf, 0x44, "", "two-sided-short-edge")
@@ -1127,6 +1135,8 @@ func buildIPPPrinterAttributes(maj, min byte, reqID uint32, printerURI, printerN
 	writeIPPString(&buf, 0x44, "", "na_letter_8.5x11in")
 	writeIPPString(&buf, 0x44, "", "iso_a5_148x210mm")
 	writeIPPString(&buf, 0x44, "media-default", "iso_a4_210x297mm")
+	writeIPPString(&buf, 0x44, "output-bin-supported", "face-down")
+	writeIPPString(&buf, 0x44, "output-bin-default", "face-down")
 
 	urf := []string{"W8", "SRGB24", "CP1", "RS600", "DM1"}
 	for i, u := range urf {
@@ -1634,3 +1644,4 @@ func main() {
 
 	select {}
 }
+
