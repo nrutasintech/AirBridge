@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -30,8 +29,6 @@ import (
 	"golang.org/x/net/ipv4"
 )
 
-//go:embed web/dashboard.html
-var dashboardHTML string
 
 const (
 	ippPort       = 631
