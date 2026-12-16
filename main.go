@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -29,13 +30,15 @@ import (
 	"golang.org/x/net/ipv4"
 )
 
+//go:embed web/dashboard.html
+var dashboardHTML string
+
 const (
 	ippPort       = 631
 	webPort       = 8631
 	mdnsAddr      = "224.0.0.251:5353"
 	appVersion    = "1.1.0"
 	configFileRel = "airbridge_config.json"
-	maxJobBytes   = 50 * 1024 * 1024 // Strict 50 MB limit per print job
 )
 
 type PrinterConfig struct {
@@ -102,7 +105,6 @@ func (s *BridgeState) addLog(msg string) {
 }
 
 func dataDir() string {
-	// Store config in %ProgramData%\AirBridge so it works even when installed in Program Files
 	if runtime.GOOS == "windows" {
 		pd := os.Getenv("ProgramData")
 		if pd != "" {
@@ -283,7 +285,7 @@ func enumerateWindowsPrinters() []string {
 	if runtime.GOOS != "windows" {
 		return []string{"Demo Virtual Printer"}
 	}
-	const flags = 0x00000002 | 0x00000004 // PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS
+	const flags = 0x00000002 | 0x00000004
 	var needed, returned uint32
 	procEnumPrintersW.Call(flags, 0, 4, 0, 0, uintptr(unsafe.Pointer(&needed)), uintptr(unsafe.Pointer(&returned)))
 	if needed == 0 {
@@ -407,10 +409,10 @@ func printImagesToWindowsPrinter(printerName, docTitle string, pages []image.Ima
 	}
 	defer procDeleteDC.Call(hdc)
 
-	procSetStretchMode.Call(hdc, 4) // HALFTONE
+	procSetStretchMode.Call(hdc, 4)
 
-	pageW, _, _ := procGetDeviceCaps.Call(hdc, 8)  // HORZRES
-	pageH, _, _ := procGetDeviceCaps.Call(hdc, 10) // VERTRES
+	pageW, _, _ := procGetDeviceCaps.Call(hdc, 8)
+	pageH, _, _ := procGetDeviceCaps.Call(hdc, 10)
 	if pageW == 0 || pageH == 0 {
 		pageW, pageH = 4800, 6600
 	}
@@ -769,30 +771,30 @@ func handleIPPRequest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/ipp")
 
 	switch opID {
-	case 0x000B: // Get-Printer-Attributes
+	case 0x000B:
 		resp := buildIPPPrinterAttributes(verMajor, verMinor, reqID, printerURI, printer.AirName)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(resp)
 
-	case 0x0004: // Validate-Job
+	case 0x0004:
 		resp := buildIPPSimpleStatus(verMajor, verMinor, reqID, 0x0000)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(resp)
 
-	case 0x0005: // Create-Job
+	case 0x0005:
 		jobID := recordNewJob(printer.AirName, "pending", 0, "Queued", r.RemoteAddr)
 		resp := buildIPPJobResponse(verMajor, verMinor, reqID, printerURI, jobID, 3)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(resp)
 
-	case 0x0002, 0x0006: // Print-Job or Send-Document
+	case 0x0002, 0x0006:
 		jobID := recordNewJob(printer.AirName, docFormat, 1, "Printing", r.RemoteAddr)
 		go processAndPrintDocument(jobID, printer, docFormat, docData)
 		resp := buildIPPJobResponse(verMajor, verMinor, reqID, printerURI, jobID, 9)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(resp)
 
-	case 0x0009: // Get-Job-Attributes
+	case 0x0009:
 		resp := buildIPPJobResponse(verMajor, verMinor, reqID, printerURI, 1, 9)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(resp)
@@ -1548,245 +1550,3 @@ func main() {
 
 	select {}
 }
-
-const dashboardHTML = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AirBridge Control Panel</title>
-<style>
-  :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; }
-  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { margin:0; background:var(--bg); color:var(--text); padding:24px; }
-  .wrap { max-width:920px; margin:0 auto; }
-  .header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px; }
-  h1 { margin:0; font-size:24px; display:flex; align-items:center; gap:10px; }
-  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:#0284c7; color:white; }
-  .status-bar { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:20px; }
-  .dot { width:11px; height:11px; border-radius:50%; display:inline-block; margin-right:8px; background:var(--ok); }
-  .dot.offline { background:var(--warn); }
-  button { background:var(--accent); color:#0f172a; border:none; padding:9px 16px; border-radius:8px; font-weight:600; cursor:pointer; font-size:13px; }
-  button:hover { opacity:0.92; }
-  button.secondary { background:#334155; color:var(--text); }
-  button.warn { background:var(--warn); color:#0f172a; }
-  button.ok { background:var(--ok); color:#0f172a; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:20px; }
-  .card h2 { margin:0 0 14px 0; font-size:17px; display:flex; justify-content:space-between; align-items:center; }
-  table { width:100%; border-collapse:collapse; }
-  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); font-size:14px; }
-  th { color:var(--muted); font-weight:600; }
-  input[type="text"], input[type="number"] { background:#0f172a; border:1px solid var(--border); color:var(--text); padding:8px 10px; border-radius:6px; width:100%; font-size:13px; }
-  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
-  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
-  .sec-box { background:#0f172a; border:1px solid var(--border); border-radius:8px; padding:14px; }
-  .sec-box label { display:flex; align-items:center; gap:8px; font-weight:600; font-size:14px; margin-bottom:8px; cursor:pointer; }
-  .logs { background:#020617; border:1px solid var(--border); border-radius:8px; padding:12px; font-family:Consolas, monospace; font-size:12px; color:#cbd5e1; max-height:170px; overflow-y:auto; white-space:pre-wrap; }
-  .tip { font-size:12.5px; color:var(--muted); margin-top:6px; line-height:1.45; }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="header">
-    <h1>AirBridge <span class="badge">v1.1.0 Secure</span></h1>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <button id="pauseBtn" class="warn" onclick="togglePause()">Pause AirPrint</button>
-      <button class="secondary" onclick="refreshBroadcast()">Refresh Wi-Fi</button>
-      <button onclick="saveAll()">Save Settings</button>
-    </div>
-  </div>
-
-  <div class="status-bar">
-    <div>
-      <span id="netDot" class="dot"></span>
-      <strong id="netStatus">Checking Wi-Fi...</strong>
-      <div class="tip" id="lastSync">Auto-heals every 5 seconds when Wi-Fi reconnects.</div>
-    </div>
-    <div id="trustActionBox" style="display:none;">
-      <button class="ok" onclick="trustCurrentWiFi()">+ Trust This Wi-Fi</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>1. Shared Printers (Shown on Your iPhone)</h2>
-    <table>
-      <thead>
-        <tr>
-          <th style="width:70px;">Share</th>
-          <th>Windows Printer</th>
-          <th>Name Shown on iPhone</th>
-        </tr>
-      </thead>
-      <tbody id="printerRows"></tbody>
-    </table>
-    <div class="tip">Tick the printer(s) you want on your iPhone, then click <strong>Save Settings</strong>.</div>
-  </div>
-
-  <div class="card">
-    <h2>2. Wi-Fi &amp; Privacy Protection</h2>
-    <div class="grid2">
-      <div class="sec-box">
-        <label>
-          <input type="checkbox" id="wifiLockChk">
-          Approved Wi-Fi Lock (Recommended)
-        </label>
-        <input type="text" id="allowedSSIDsInput" placeholder="e.g. Home_WiFi, Office_5G">
-        <div class="tip">Comma-separated Wi-Fi names. AirBridge automatically goes silent on cafes, hotels, or unknown Wi-Fi networks.</div>
-      </div>
-
-      <div class="sec-box">
-        <label>Optional: Restrict to Specific iPhone IP(s)</label>
-        <input type="text" id="allowedIPsInput" placeholder="Leave blank for any device on your Wi-Fi">
-        <div class="tip">Optional comma-separated local IPs (e.g. <code>192.168.1.45</code>) so only your iPhone can print.</div>
-      </div>
-    </div>
-    <div style="margin-top:12px; display:flex; align-items:center; gap:10px;">
-      <span style="font-size:13px; color:var(--muted);">Max Print File Size (MB):</span>
-      <input type="number" id="maxJobMBInput" min="5" max="250" value="50" style="width:90px;">
-      <span class="tip" style="margin:0;">Blocks oversized files from flooding your printer queue.</span>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>3. Recent iPhone Print Jobs</h2>
-    <table>
-      <thead>
-        <tr><th>#</th><th>Time</th><th>iPhone IP</th><th>Printer</th><th>Format</th><th>Pages</th><th>Status</th></tr>
-      </thead>
-      <tbody id="jobRows"><tr><td colspan="7" style="color:var(--muted);">No print jobs received yet.</td></tr></tbody>
-    </table>
-  </div>
-
-  <div class="card">
-    <h2>Live Security &amp; Network Log</h2>
-    <div class="logs" id="logBox">Loading...</div>
-  </div>
-</div>
-
-<script>
-let currentPrinters = [];
-let currentSecurity = {};
-let formInitialized = false;
-
-async function loadStatus() {
-  const res = await fetch('/api/status');
-  const data = await res.json();
-
-  const dot = document.getElementById('netDot');
-  const st = document.getElementById('netStatus');
-  const pauseBtn = document.getElementById('pauseBtn');
-  const trustBox = document.getElementById('trustActionBox');
-
-  currentSecurity = data.security || {};
-  if (currentSecurity.paused) {
-    pauseBtn.textContent = 'Resume AirPrint';
-    pauseBtn.className = 'ok';
-  } else {
-    pauseBtn.textContent = 'Pause AirPrint';
-    pauseBtn.className = 'warn';
-  }
-
-  if (data.broadcasting) {
-    dot.className = 'dot';
-    st.textContent = 'Active & Broadcasting on Wi-Fi "' + (data.current_ssid || 'Private Network') + '" (' + (data.active_ips || []).join(', ') + ')';
-    trustBox.style.display = 'none';
-  } else {
-    dot.className = 'dot offline';
-    st.textContent = data.block_reason || 'AirPrint Silent';
-    if (!currentSecurity.paused && currentSecurity.wifi_lock_enabled && data.current_ssid) {
-      trustBox.style.display = 'block';
-    } else {
-      trustBox.style.display = 'none';
-    }
-  }
-
-  document.getElementById('lastSync').textContent = 'PC Host: ' + data.host + '.local | Auto-check heartbeat: ' + (data.last_refresh || 'now');
-
-  const isEditing = ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
-  if (!isEditing || !formInitialized) {
-    currentPrinters = data.printers || [];
-    const tbody = document.getElementById('printerRows');
-    tbody.innerHTML = '';
-    currentPrinters.forEach((p, idx) => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td><input type="checkbox" ${p.enabled ? 'checked' : ''} onchange="currentPrinters[${idx}].enabled = this.checked"></td>
-        <td>${p.windows_name}</td>
-        <td><input type="text" value="${p.air_name}" oninput="currentPrinters[${idx}].air_name = this.value"></td>
-      `;
-      tbody.appendChild(tr);
-    });
-
-    document.getElementById('wifiLockChk').checked = !!currentSecurity.wifi_lock_enabled;
-    document.getElementById('allowedSSIDsInput').value = (currentSecurity.allowed_ssids || []).join(', ');
-    document.getElementById('allowedIPsInput').value = (currentSecurity.allowed_ips || []).join(', ');
-    document.getElementById('maxJobMBInput').value = currentSecurity.max_job_mb || 50;
-    formInitialized = true;
-  }
-
-  const jobBody = document.getElementById('jobRows');
-  if (data.jobs && data.jobs.length > 0) {
-    jobBody.innerHTML = data.jobs.map(j => `
-      <tr>
-        <td>${j.id}</td><td>${j.time}</td><td>${j.client_ip}</td><td>${j.printer}</td><td>${j.format}</td><td>${j.pages}</td><td><strong>${j.status}</strong></td>
-      </tr>
-    `).join('');
-  }
-
-  const logBox = document.getElementById('logBox');
-  logBox.textContent = (data.logs || []).join('\n');
-  logBox.scrollTop = logBox.scrollHeight;
-}
-
-async function saveAll() {
-  const ssids = document.getElementById('allowedSSIDsInput').value
-    .split(',').map(s => s.trim()).filter(Boolean);
-  const ips = document.getElementById('allowedIPsInput').value
-    .split(',').map(s => s.trim()).filter(Boolean);
-  const maxMB = parseInt(document.getElementById('maxJobMBInput').value, 10) || 50;
-
-  const payload = {
-    printers: currentPrinters,
-    security: {
-      paused: !!currentSecurity.paused,
-      wifi_lock_enabled: document.getElementById('wifiLockChk').checked,
-      allowed_ssids: ssids,
-      allowed_ips: ips,
-      max_job_mb: maxMB
-    }
-  };
-
-  await fetch('/api/save', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  formInitialized = false;
-  alert('Settings saved!');
-  loadStatus();
-}
-
-async function togglePause() {
-  await fetch('/api/toggle-pause', { method: 'POST' });
-  formInitialized = false;
-  loadStatus();
-}
-
-async function trustCurrentWiFi() {
-  await fetch('/api/trust-current-wifi', { method: 'POST' });
-  formInitialized = false;
-  loadStatus();
-}
-
-async function refreshBroadcast() {
-  await fetch('/api/refresh', { method: 'POST' });
-  formInitialized = false;
-  loadStatus();
-}
-
-loadStatus();
-setInterval(loadStatus, 4000);
-</script>
-</body>
-</html>
-`
